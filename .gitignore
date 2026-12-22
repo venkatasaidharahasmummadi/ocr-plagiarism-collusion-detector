@@ -1,0 +1,25 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Local SQLite database (auto-seeded on first run)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Virtual environments & secrets
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# IDE / OS noise
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.idea/

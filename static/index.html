@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlagGuard v2.0 — OCR Plagiarism &amp; Collusion Checker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- SIDEBAR -->
+    <aside class="sidebar no-print">
+      <div class="brand">
+        <div class="logo">PG</div>
+        <div>
+          <h1>PlagGuard</h1>
+          <span>v2.0 · Deskew &amp; Verify OCR</span>
+        </div>
+      </div>
+
+      <div class="sb-lbl">Workspace</div>
+      <nav class="nav">
+        <button class="tab active" data-tab="upload"><span>📤</span> Upload &amp; OCR <span class="badge warn" id="sbFlagBadge" style="display:none">0</span></button>
+        <button class="tab" data-tab="matrix"><span>🧩</span> Pairwise Matrix <span class="badge" id="highRiskBadge">0</span></button>
+        <button class="tab" data-tab="diff"><span>⚖️</span> Side-by-Side Diff</button>
+        <button class="tab" data-tab="mcq"><span>🎯</span> MCQ Collusion</button>
+        <button class="tab" data-tab="docs"><span>📚</span> Library &amp; Log <span class="badge soft" id="sbDocBadge">0</span></button>
+      </nav>
+
+      <div class="sb-box">
+        <div class="sb-box-t">Multi-Pass OCR v2.0</div>
+        <p>Auto-deskews tilted photos, verifies every word against lines above &amp; below, and preserves clean paragraph order.</p>
+        <div class="sb-stat"><span>Pending Flags</span><strong id="sbOcrFlags">0</strong></div>
+        <div class="sb-stat"><span>Total Words</span><strong id="sbTotalWords">0</strong></div>
+      </div>
+
+      <div class="sb-foot">
+        <span class="status-pill" id="apiPill">● SQLite Connected</span>
+        <button class="reset-btn" id="resetBtn">Reset Demo Database</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="content">
+      <!-- TOP KPI + QUICK AI BAR -->
+      <header class="kpi-strip no-print">
+        <div class="kpi"><span class="ki slate">📄</span><div><strong id="kDocs">0</strong><span>Documents</span></div></div>
+        <div class="kpi"><span class="ki blue">🔗</span><div><strong id="kPairs">0</strong><span>Pairs Compared</span></div></div>
+        <div class="kpi"><span class="ki red">🚨</span><div><strong id="kHigh">0</strong><span>High-Risk Alerts</span></div></div>
+        <div class="kpi"><span class="ki amber">📊</span><div><strong id="kAvg">0%</strong><span>Avg Similarity</span></div></div>
+        <div class="ai-bar">
+          <label for="geminiKey">🤖 AI Key</label>
+          <input type="password" id="geminiKey" placeholder="Optional Gemini key for messy cursive" />
+          <button type="button" class="icon-btn" id="toggleKeyBtn" title="Show/hide key">👁</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: UPLOAD & MULTI-PASS OCR WORKBENCH -->
+      <section id="tab-upload" class="panel active">
+        <div class="section-head">
+          <div>
+            <h2>Upload, Extract &amp; Verify Line Order</h2>
+            <p class="muted-sm">Accepts <strong>JPG/PNG/WebP images</strong>, <strong>.DOCX</strong>, <strong>.TXT</strong>, and <strong>.MD</strong> — supports multiple pages at once.</p>
+          </div>
+          <div class="row-btns" style="margin-top:0">
+            <button class="btn-soft sm" id="clearUploadBtn">Clear All</button>
+            <button class="btn-crimson sm" id="saveDocTopBtn">Save &amp; Check Library →</button>
+          </div>
+        </div>
+
+        <!-- CLEAR VISIBLE OCR OPTIONS STRIP -->
+        <div class="options-bar">
+          <div class="opt-item">
+            <label for="ocrMode">Layout Mode</label>
+            <select id="ocrMode">
+              <option value="auto" selected>Auto (Deskew + Verify)</option>
+              <option value="single_column">Single Column</option>
+              <option value="preserve_columns">Preserve 2 Columns</option>
+              <option value="winrt_lines">Raw WinRT Lines</option>
+            </select>
+          </div>
+          <div class="opt-item">
+            <label for="ocrContrast">Image Contrast</label>
+            <select id="ocrContrast">
+              <option value="auto" selected>Auto Boost</option>
+              <option value="strong">Strong (Faint Photo)</option>
+              <option value="off">Off (Crisp Scan)</option>
+            </select>
+          </div>
+          <div class="opt-item">
+            <label for="ocrPasses">Verify Passes</label>
+            <select id="ocrPasses">
+              <option value="2">2 Passes</option>
+              <option value="3">3 Passes</option>
+              <option value="4" selected>4 Passes (Recommended)</option>
+              <option value="5">5 Passes (Strict)</option>
+            </select>
+          </div>
+          <div class="opt-item opt-range">
+            <label for="ocrConfThresh">Flag Threshold: <strong id="ocrConfLabel">72%</strong></label>
+            <input type="range" id="ocrConfThresh" min="50" max="90" value="72" />
+          </div>
+          <div class="opt-item">
+            <label for="uploadMergeMode">Multi-File Mode</label>
+            <select id="uploadMergeMode">
+              <option value="append" selected>Append Pages</option>
+              <option value="replace">Replace Text</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="upload-grid">
+          <!-- LEFT: DROPZONE + PREVIEW + DIAGNOSTICS -->
+          <div class="stack">
+            <div class="card">
+              <div class="card-head">
+                <h3>1. Input Files</h3>
+                <span class="mono-sm" id="ocrStatus">Ready</span>
+              </div>
+              <label class="dropzone" id="docDropzone">
+                <input type="file" id="docFileInput" accept=".txt,.md,.docx,image/*" multiple hidden />
+                <div id="docDropMsg">
+                  <div class="dz-icon">📄</div>
+                  <strong>Drop or click to upload image(s), .DOCX, or .TXT</strong>
+                  <span>Auto-runs deskew &amp; multi-pass row verification immediately</span>
+                </div>
+                <img id="docImgPreview" alt="Uploaded doc preview" style="display:none;max-width:100%;max-height:240px;border-radius:10px" />
+              </label>
+
+              <div id="pageStrip" class="page-strip" style="display:none"></div>
+
+              <div class="row-btns">
+                <button class="btn-crimson sm" id="rerunOcrBtn">✨ Re-Run OCR Verification</button>
+                <button class="btn-soft sm" id="addMoreBtn">+ Add Another Page</button>
+              </div>
+            </div>
+
+            <div class="card" id="diagCard">
+              <div class="card-head" style="margin-bottom:8px">
+                <h3>Line-Order Verification Report</h3>
+                <span class="r-pill r-low" id="diagStatusPill">Idle</span>
+              </div>
+              <div class="diag-grid">
+                <div class="diag-cell"><strong id="dSkew">0.0°</strong><span>Skew Fixed</span></div>
+                <div class="diag-cell"><strong id="dPasses">0</strong><span>Passes Run</span></div>
+                <div class="diag-cell"><strong id="dRealigned">0</strong><span>Words Moved</span></div>
+                <div class="diag-cell"><strong id="dMerged">0</strong><span>Rows Merged</span></div>
+                <div class="diag-cell"><strong id="dCols">1</strong><span>Columns</span></div>
+                <div class="diag-cell"><strong id="dUncertain">0</strong><span>Check Flags</span></div>
+              </div>
+              <div id="realignLogBox" class="realign-log" style="display:none"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT: METADATA + 3-VIEW OUTPUT INSPECTOR -->
+          <div class="card output-card">
+            <div class="card-head">
+              <h3>2. Output Inspector &amp; Editor</h3>
+              <div class="mini-stats mono-sm" id="textStats">0 words · 0 lines · 0 chars</div>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label class="field-lbl" for="newDocTitle">Document Title</label>
+                <input type="text" id="newDocTitle" placeholder="e.g., DBMS Unit 3 Notes" />
+              </div>
+              <div>
+                <label class="field-lbl" for="newDocAuthor">Student / Author Name</label>
+                <input type="text" id="newDocAuthor" placeholder="e.g., Ananya Reddy" />
+              </div>
+            </div>
+
+            <!-- SUB-TABS FOR INSPECTOR -->
+            <div class="subtabs">
+              <button class="subtab active" data-sub="text">Editable Text</button>
+              <button class="subtab" data-sub="lines">Line-by-Line Check <span class="mini-badge" id="lineCountBadge">0</span></button>
+              <button class="subtab" data-sub="flags">Approval Flags <span class="mini-badge warn" id="flagCountBadge">0</span></button>
+              <button class="subtab" data-sub="raw" id="rawCompareBtn" style="display:none">Compare Raw Lines</button>
+            </div>
+
+            <!-- Sub-view A: Editable Text -->
+            <div class="subpanel active" id="sub-text">
+              <textarea id="newDocText" rows="11" placeholder="Extracted OCR text appears here — or paste any document text directly…&#10;&#10;Tip: After OCR runs, open 'Line-by-Line Check' to verify every line order and shift any misplaced word up ↑ or down ↓ with one click."></textarea>
+              <div class="action-toolbar">
+                <button class="btn-soft sm" id="cleanSpacingBtn">🧹 Clean Spaces</button>
+                <button class="btn-soft sm" id="copyTextBtn">📋 Copy Text</button>
+                <button class="btn-soft sm" id="downloadTxtBtn">↓ Download .txt</button>
+                <button class="btn-soft sm" id="previewFlagsBtn">🔍 Scan Flags</button>
+                <button class="btn-crimson sm" id="saveDocBtn" style="margin-left:auto">Save &amp; Check Against Library →</button>
+              </div>
+            </div>
+
+            <!-- Sub-view B: Line-by-Line Check & Word Realignment -->
+            <div class="subpanel" id="sub-lines">
+              <p class="muted-sm" style="margin-bottom:8px">Edit any line directly, or click a <strong>word chip</strong> to move it to the line <strong>↑ Above</strong> or <strong>↓ Below</strong> if the photo had extreme tilt.</p>
+              <div id="lineEditorList" class="line-list">
+                <p class="muted-sm">No lines extracted yet. Upload an image or paste text to inspect line by line.</p>
+              </div>
+            </div>
+
+            <!-- Sub-view C: OCR Approval Flags -->
+            <div class="subpanel" id="sub-flags">
+              <div class="row-btns" style="margin-top:0;margin-bottom:8px">
+                <span class="muted-sm">Amber words indicate unclear OCR text or borderline line placement.</span>
+                <button class="btn-soft sm" id="recheckUploadFlagsBtn" style="margin-left:auto">Refresh Flags</button>
+              </div>
+              <div id="uploadFlagBox" class="flag-box">Upload or paste text, then click <strong>Scan Flags</strong>.</div>
+            </div>
+
+            <!-- Sub-view D: Realigned vs Raw WinRT Comparison -->
+            <div class="subpanel" id="sub-raw">
+              <div class="two-grid" style="gap:10px">
+                <div>
+                  <div class="mini-hdr ok">Verified Multi-Pass Output</div>
+                  <pre id="compareVerifiedPre" class="compare-pre"></pre>
+                </div>
+                <div>
+                  <div class="mini-hdr raw">Original Raw WinRT Lines</div>
+                  <pre id="compareRawPre" class="compare-pre"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: MATRIX & ALERTS -->
+      <section id="tab-matrix" class="panel">
+        <div class="hero no-print">
+          <div>
+            <span class="hero-chip">TF-IDF Meaning + N-Gram Exact Match + Shared OCR v2.0</span>
+            <h2>Detect Copying Across Text, DOCX &amp; Scanned Images</h2>
+            <p>Compares every document pairwise to catch both <strong>copy-paste</strong> and <strong>reworded paraphrasing</strong>. Tune weights live below and click any heatmap cell or alert to open the diff.</p>
+          </div>
+          <div class="hero-btns">
+            <a class="btn-white" id="expCsvLink" href="/api/export/csv">↓ CSV</a>
+            <a class="btn-ghost-w" id="expHtmlLink" href="/api/export/html">↓ HTML Report</a>
+            <a class="btn-ghost-w" id="expJsonLink" href="/api/export/json">↓ JSON</a>
+          </div>
+        </div>
+
+        <!-- VISIBLE COMPARISON TUNING BAR -->
+        <div class="options-bar">
+          <div class="opt-item">
+            <label for="optNgram">Phrase Length</label>
+            <select id="optNgram">
+              <option value="2">2-Gram (Strict)</option>
+              <option value="3" selected>3-Gram (Balanced)</option>
+              <option value="4">4-Gram (Long)</option>
+              <option value="5">5-Gram (Verbatim)</option>
+            </select>
+          </div>
+          <div class="opt-item opt-range">
+            <label for="optTfidfWeight">TF-IDF / Exact Split: <strong id="optWeightLabel">55% / 45%</strong></label>
+            <input type="range" id="optTfidfWeight" min="0" max="100" step="5" value="55" />
+          </div>
+          <div class="opt-item opt-range">
+            <label for="optHighThresh">High Risk ≥ <strong id="optHighLabel">50%</strong></label>
+            <input type="range" id="optHighThresh" min="25" max="85" step="5" value="50" />
+          </div>
+          <div class="opt-item check-item">
+            <label><input type="checkbox" id="optIgnoreCommon" checked /> Ignore common words</label>
+          </div>
+          <button class="btn-crimson sm" id="applyCompareOptsBtn">Apply Settings</button>
+        </div>
+
+        <div class="two-grid">
+          <div class="card">
+            <div class="card-head">
+              <h3>Similarity Heatmap Matrix</h3>
+              <div class="legend">
+                <span class="leg high">High</span>
+                <span class="leg mod">Moderate</span>
+                <span class="leg low">Low</span>
+              </div>
+            </div>
+            <div id="heatmapWrap" style="overflow-x:auto"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Ranked Suspicious Pairs</h3>
+              <div class="inline-filters">
+                <input type="text" id="pairSearch" placeholder="Search author/title…" style="width:155px" />
+                <select id="riskFilter">
+                  <option value="all">All Risks</option>
+                  <option value="high">High Risk</option>
+                  <option value="moderate">Moderate</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div id="pairList" class="pair-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SIDE-BY-SIDE DIFF -->
+      <section id="tab-diff" class="panel">
+        <div class="card no-print" style="margin-bottom:16px">
+          <div class="diff-toolbar">
+            <div class="dt-sel"><label>Document A</label><select id="selDocA"></select></div>
+            <button class="btn-soft sm" id="swapDocsBtn" title="Swap A and B" style="margin-bottom:2px">⇄ Swap</button>
+            <div class="dt-sel"><label>Document B</label><select id="selDocB"></select></div>
+            <div class="dt-sel" style="min-width:140px;flex:0.5">
+              <label>Highlight Mode</label>
+              <select id="hlMode">
+                <option value="phrases" selected>Matched Phrases</option>
+                <option value="words">All Shared Words</option>
+                <option value="none">Clean Text</option>
+              </select>
+            </div>
+            <button class="btn-crimson" id="runCompareBtn">Compare</button>
+            <button class="btn-soft" onclick="window.print()">🖨 Print</button>
+          </div>
+        </div>
+
+        <div id="diffOutput"></div>
+      </section>
+
+      <!-- TAB 4: EXAM MCQ COLLUSION -->
+      <section id="tab-mcq" class="panel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Shared Wrong-Answer MCQ Collusion Detector</h3>
+              <p class="muted-sm">Flags student pairs who picked the <strong>exact same rare WRONG answers</strong>. Import a CSV or paste rows below.</p>
+            </div>
+            <div class="row-btns" style="margin-top:0">
+              <label class="btn-soft sm" style="cursor:pointer">
+                ↑ Import CSV
+                <input type="file" id="mcqCsvInput" accept=".csv,.txt" hidden />
+              </label>
+              <button class="btn-soft sm" id="exportMcqCsvBtn">↓ Export Results</button>
+              <button class="btn-crimson sm" id="runMcqBtn">Detect Collusion</button>
+            </div>
+          </div>
+          <label class="field-lbl">Answer Key (comma-separated, e.g. Q1..Q8)</label>
+          <input type="text" id="mcqKeyInput" value="A, C, D, B, A, C, B, D" style="width:100%;margin-bottom:10px;font-family:'JetBrains Mono',monospace" />
+          <label class="field-lbl">Student Responses (one per line: <code>Name: A, B, C, ...</code>)</label>
+          <textarea id="mcqRowsInput" rows="6">Rohit Sharma: B, A, C, B, A, D, B, D
+Vikram Rao: B, A, C, B, A, D, B, D
+Ananya Reddy: A, C, D, B, A, C, B, D
+Priya Nair: A, C, D, A, A, C, B, D
+Karthik Varma: B, C, C, B, A, D, B, D</textarea>
+          <div id="mcqResults" style="margin-top:14px"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: LIBRARY & AUDIT LOG -->
+      <section id="tab-docs" class="panel">
+        <div class="options-bar">
+          <div class="opt-item" style="flex:1;min-width:200px">
+            <label for="libSearch">Search Library</label>
+            <input type="text" id="libSearch" placeholder="Filter by title, author, ID, or text…" />
+          </div>
+          <div class="opt-item">
+            <label for="libFilter">Filter Type</label>
+            <select id="libFilter">
+              <option value="all">All Documents</option>
+              <option value="flagged">Has Pending OCR Flags</option>
+              <option value="ocr_image">OCR Image Source</option>
+              <option value="text">Text / DOCX Source</option>
+            </select>
+          </div>
+          <div class="opt-item">
+            <label for="libSort">Sort By</label>
+            <select id="libSort">
+              <option value="id">Document ID</option>
+              <option value="title">Title (A–Z)</option>
+              <option value="words">Word Count (High–Low)</option>
+              <option value="flags">OCR Flags (High–Low)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-grid">
+          <div class="card">
+            <div class="card-head">
+              <h3>Document Library</h3>
+              <span class="mono-sm">Click amber words to fix OCR</span>
+            </div>
+            <div id="docLibraryList" class="doc-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>SQLite Audit Log</h3>
+              <span class="mono-sm">Latest 25 actions</span>
+            </div>
+            <div id="auditLogList" class="audit-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- OCR Word Approval Popover -->
+  <div id="wordPop" class="popover" style="display:none">
+    <div class="pop-head"><strong>Approve Unclear Word</strong><button id="popClose" class="pop-close">×</button></div>
+    <p id="popReason" class="pop-reason"></p>
+    <div id="popSugs" class="pop-sugs"></div>
+    <input type="text" id="popInput" style="width:100%;margin-bottom:8px" />
+    <div class="row-btns">
+      <button class="btn-crimson sm" id="popApprove">Approve</button>
+      <button class="btn-soft sm" id="popKeep">Keep</button>
+      <button class="btn-soft sm" id="popIll">Illegible</button>
+    </div>
+  </div>
+
+  <!-- Edit Document Modal -->
+  <div id="editModal" class="modal-backdrop" style="display:none">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="editModalTitle">Edit Document</h3>
+        <button id="editCloseBtn" class="pop-close">×</button>
+      </div>
+      <div class="form-row">
+        <div>
+          <label class="field-lbl">Title</label>
+          <input type="text" id="editDocTitle" style="width:100%" />
+        </div>
+        <div>
+          <label class="field-lbl">Author</label>
+          <input type="text" id="editDocAuthor" style="width:100%" />
+        </div>
+      </div>
+      <label class="field-lbl">Document Content (preserves line breaks)</label>
+      <textarea id="editDocText" rows="10"></textarea>
+      <div class="row-btns" style="justify-content:flex-end">
+        <button class="btn-soft sm" id="editCancelBtn">Cancel</button>
+        <button class="btn-crimson sm" id="editSaveBtn">Save Changes &amp; Recalculate</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
