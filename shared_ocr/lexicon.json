@@ -1,0 +1,71 @@
+{
+  "description": "Optional configurable lexicon and glyph-confusion reference for shared_ocr v2.1. Edit or pass lexicon_path to OcrPipeline() to customize for any subject.",
+  "reference_words": [
+    "acceleration",
+    "algorithm",
+    "anomalies",
+    "atomic",
+    "chloroplast",
+    "chlorophyll",
+    "consistency",
+    "current",
+    "database",
+    "dependency",
+    "energy",
+    "equation",
+    "force",
+    "foreign",
+    "gradient",
+    "integrity",
+    "mitochondria",
+    "momentum",
+    "multiple",
+    "normalization",
+    "overfitting",
+    "performance",
+    "photosynthesis",
+    "redundancy",
+    "regularization",
+    "resistance",
+    "velocity",
+    "voltage",
+    "books",
+    "acute"
+  ],
+  "safe_rn_words": [
+    "learn",
+    "return",
+    "pattern",
+    "modern",
+    "kernel",
+    "internal",
+    "external",
+    "morning",
+    "corner",
+    "turn",
+    "burn",
+    "earn",
+    "barn",
+    "yarn",
+    "warn",
+    "torn",
+    "born",
+    "horn",
+    "corn"
+  ],
+  "merged_prefixes": [
+    "total",
+    "apples",
+    "acute"
+  ],
+  "known_overrides": {
+    "acuteangle": {
+      "suggestions": ["acute angle"],
+      "reason": "Two adjacent words appear merged"
+    },
+    "0f": {
+      "suggestions": ["of"],
+      "reason": "Digit '0' likely misread from letter 'o'"
+    }
+  }
+}
