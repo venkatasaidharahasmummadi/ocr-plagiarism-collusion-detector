@@ -11,6 +11,7 @@ import csv
 import html as html_lib
 import io
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -28,8 +29,33 @@ from backend.database import PlagiarismDB
 from shared_ocr import OcrPipeline
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(ROOT, "static")
+STATIC_DIR = os.path.realpath(os.path.join(ROOT, "static"))
 PORT = int(os.environ.get("PORT", "5001"))
+HOST = os.environ.get("HOST", "127.0.0.1")
+MAX_BODY_BYTES = 12 * 1024 * 1024  # 12 MB request cap
+
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("plagguard")
+
+
+class PayloadTooLargeError(ValueError):
+    """Raised when an HTTP request body exceeds MAX_BODY_BYTES."""
+
+
+def is_safe_static_path(base_dir: str, rel_path: str) -> str | None:
+    """Resolve a static file path safely using os.path.commonpath to block traversal."""
+    cleaned = rel_path.lstrip("/\\") or "index.html"
+    base_real = os.path.realpath(base_dir)
+    candidate = os.path.realpath(os.path.normpath(os.path.join(base_real, cleaned)))
+    try:
+        if os.path.commonpath([base_real, candidate]) != base_real:
+            return None
+    except ValueError:
+        return None
+    return candidate if os.path.isfile(candidate) else None
 
 DB = PlagiarismDB()
 OCR = OcrPipeline()
@@ -190,7 +216,12 @@ small{{color:#64748b}}</style></head><body>
 
 class PlagHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
-        print(f"[PlagGuard API] {self.address_string()} - {fmt % args}")
+        logger.info("%s - %s", self.address_string(), fmt % args)
+
+    def _add_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
         raw = json.dumps(payload).encode("utf-8")
@@ -198,6 +229,7 @@ class PlagHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(raw)
 
@@ -206,19 +238,31 @@ class PlagHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(raw)))
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(raw)
 
     def _read_json(self) -> Dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw_len = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header") from exc
+        if length < 0:
+            raise ValueError("Negative Content-Length header")
+        if length > MAX_BODY_BYTES:
+            raise PayloadTooLargeError(f"Request body exceeds {MAX_BODY_BYTES // (1024 * 1024)} MB limit")
         raw = self.rfile.read(length).decode("utf-8") if length else "{}"
-        return json.loads(raw or "{}")
+        parsed = json.loads(raw or "{}")
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON request body must be an object")
+        return parsed
 
     def _serve_static(self, rel: str) -> None:
         if rel in ("", "/"):
             rel = "index.html"
-        full = os.path.normpath(os.path.join(STATIC_DIR, rel.lstrip("/")))
-        if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
+        full = is_safe_static_path(STATIC_DIR, rel)
+        if not full:
             return self._send_json({"error": "Not found"}, 404)
         ctype, _ = mimetypes.guess_type(full)
         with open(full, "rb") as f:
@@ -227,6 +271,7 @@ class PlagHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(data)
 
@@ -276,8 +321,11 @@ class PlagHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             body = self._read_json()
-        except Exception:
-            return self._send_json({"error": "Invalid JSON"}, 400)
+        except PayloadTooLargeError as exc:
+            return self._send_json({"error": str(exc)}, 413)
+        except Exception as exc:
+            logger.warning("Rejected invalid JSON body on PUT %s: %s", path, exc)
+            return self._send_json({"error": "Invalid JSON body"}, 400)
 
         m = re.fullmatch(r"/api/documents/([^/]+)", path)
         if m:
@@ -295,8 +343,11 @@ class PlagHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             body = self._read_json()
-        except Exception:
-            return self._send_json({"error": "Invalid JSON"}, 400)
+        except PayloadTooLargeError as exc:
+            return self._send_json({"error": str(exc)}, 413)
+        except Exception as exc:
+            logger.warning("Rejected invalid JSON body on POST %s: %s", path, exc)
+            return self._send_json({"error": "Invalid JSON body"}, 400)
 
         opts = _parse_compare_opts(body)
 
@@ -375,12 +426,16 @@ class PlagHandler(BaseHTTPRequestHandler):
                             "summary": OCR.summarize(toks).to_dict(),
                             "note": res.get("note", ""),
                         })
+                    ocr_warning = res.get("note", "Local OCR engine unavailable")
                 except Exception as exc:
+                    logger.exception("Local OCR failed during /api/ocr/extract")
                     return self._send_json({"ok": False, "error": f"OCR failed: {exc}"}, 500)
+            else:
+                ocr_warning = ""
 
             toks = [t.to_dict() for t in OCR.tokenize_and_flag(fallback, confidence_threshold=thresh_val)]
             lines = [{"index": i + 1, "text": ln, "word_count": len(ln.split()), "uncertain_words": []} for i, ln in enumerate(fallback.splitlines()) if ln.strip()]
-            return self._send_json({
+            fallback_payload: Dict[str, Any] = {
                 "ok": True,
                 "engine": "shared-ocr-text",
                 "text": fallback,
@@ -390,7 +445,10 @@ class PlagHandler(BaseHTTPRequestHandler):
                 "tokens": toks,
                 "summary": OCR.summarize(toks).to_dict(),
                 "diagnostics": {"total_words": len(fallback.split()), "total_lines": len(lines), "passes_run": 1, "words_realigned": 0, "rows_merged": 0, "skew_angle_deg": 0.0, "engine_variant": "text"},
-            })
+            }
+            if ocr_warning:
+                fallback_payload["warning"] = ocr_warning
+            return self._send_json(fallback_payload)
 
         if path == "/api/documents":
             title = str(body.get("title", "Untitled Document"))
@@ -448,26 +506,29 @@ class PlagHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    url = f"http://127.0.0.1:{PORT}"
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), PlagHandler)
-    print(f"PlagGuard Plagiarism Checker v2.0 running at {url}")
-    print("Reusing CheckMate shared_ocr v" + OCR.VERSION + " (Deskew + Multi-Pass Line Verifier) | SQLite3 (plagiarism.db)")
+    url = f"http://{HOST}:{PORT}"
+    srv = ThreadingHTTPServer((HOST, PORT), PlagHandler)
+    logger.info("PlagGuard running at %s", url)
+    logger.info("shared_ocr v%s (deskew + line verifier) | SQLite3 (plagiarism.db)", OCR.VERSION)
 
-    def _open_browser() -> None:
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+    timer: threading.Timer | None = None
+    if os.environ.get("NO_BROWSER", "").lower() not in ("1", "true", "yes") and HOST in ("127.0.0.1", "localhost"):
+        def _open_browser() -> None:
+            try:
+                webbrowser.open(url)
+            except Exception as exc:
+                logger.debug("Could not auto-open browser: %s", exc)
 
-    timer = threading.Timer(0.4, _open_browser)
-    timer.daemon = True
-    timer.start()
+        timer = threading.Timer(0.4, _open_browser)
+        timer.daemon = True
+        timer.start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down PlagGuard.")
+        logger.info("Shutting down PlagGuard.")
     finally:
-        timer.cancel()
+        if timer:
+            timer.cancel()
         srv.server_close()
 
 
