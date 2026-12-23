@@ -1,0 +1,10 @@
+.git
+__pycache__
+*.py[cod]
+*.db
+*.sqlite*
+.venv
+venv
+.vscode
+docs/*.png
+*.log
