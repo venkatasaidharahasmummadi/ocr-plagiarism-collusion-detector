@@ -1,44 +1,52 @@
-# PlagGuard v2.0 — OCR Plagiarism & Collusion Detector
+# PlagGuard v2.1 — OCR Plagiarism & Collusion Detector
 
+[![Tests](https://github.com/venkatasaidharahasmummadi/ocr-plagiarism-collusion-detector/actions/workflows/tests.yml/badge.svg)](https://github.com/venkatasaidharahasmummadi/ocr-plagiarism-collusion-detector/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib)-059669)
-![OCR](https://img.shields.io/badge/OCR-shared__ocr%20v2.0%20Deskew-d97706)
 ![Database](https://img.shields.io/badge/Database-SQLite3-003B57?logo=sqlite&logoColor=white)
-![Tests](https://img.shields.io/badge/Unit%20Tests-9%2F9%20Passing-16a34a)
+![OCR](https://img.shields.io/badge/OCR-WinRT%20%7C%20Tesseract-059669)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
-An offline-first, **zero-dependency Python** plagiarism and exam-collusion checker built by **reusing CheckMate's exact `shared_ocr` v2.0 module**. It accepts **multi-page images, `.DOCX`, `.TXT`, `.MD`, and MCQ `.CSV` files**, automatically straightens tilted photos with a **multi-pass line-order verifier**, and catches copying using **three complementary detection engines**.
+A local-first Python plagiarism and exam-collusion checker powered by `shared_ocr` v2.1. It accepts images, `.DOCX`, `.TXT`, `.MD`, and MCQ `.CSV` files, straightens tilted scans with a multi-pass line-order verifier, and detects copying using three complementary signals.
 
-![PlagGuard v2.0 Dashboard Preview](docs/preview.png)
+![PlagGuard v2.1 Dashboard Preview](docs/preview.png)
+
+## Screenshots
+
+| Pairwise Similarity Heatmap Matrix | Side-by-Side Highlighted Diff |
+|---|---|
+| ![Pairwise Matrix](docs/matrix.png) | ![Side-by-Side Diff](docs/diff.png) |
+
+### Wrong-Answer MCQ Collusion Detector
+![MCQ Collusion](docs/mcq.png)
 
 ---
 
 ## Key Features
 
 ### 1. Three-Engine Plagiarism & Collusion Detection
-- **TF-IDF Cosine Similarity** — Catches *paraphrased / reworded* copying with overlapping key vocabulary.
-- **Configurable N-Gram Jaccard Overlap (2–5 words)** — Pinpoints *exact copy-paste* phrases side by side.
-- **Shared Wrong-Answer MCQ Collusion Detector** — Flags student pairs picking the **exact same wrong MCQ options** (stronger evidence than matching correct answers).
+- **TF-IDF Cosine Similarity** — Highlights paraphrased/reworded copying with overlapping key vocabulary.
+- **Configurable N-Gram Jaccard Overlap (2–5 words)** — Pinpoints exact copy-paste phrases side by side.
+- **Shared Wrong-Answer MCQ Collusion Detector** — Flags pairs picking identical wrong MCQ choices (stronger evidence than matching correct answers).
 
-### 2. Multi-Pass Deskew OCR (`shared_ocr v2.0` — Reused from CheckMate)
-- Physically deskews tilted photos (`TextAngle`) and runs contrast-boost retries for faint scans.
-- Anchors body words using **local nearest-neighbor Y coordinates**, attaches tiny punctuation cleanly, and runs **up to 5 verification passes** to prevent words from landing on lines above or below.
-- Tested against real **straight**, **4.5° tilted**, **-2.8° faint**, and **7.0° tightly-spaced tilted PNGs** with **100% exact line placement**.
-- **Line-by-Line Check UI** — Inspect numbered lines (`L01`, `L02`…), nudge any borderline word **↑ Up / ↓ Down** with one click, and compare verified output against raw WinRT lines.
+### 2. Cross-Platform Deskew OCR (`shared_ocr` v2.1)
+- **Windows:** Native WinRT OCR (`win_ocr.ps1`) with bitmap deskew and contrast retries.
+- **Linux / macOS / Docker:** Automatic fallback to the `tesseract` CLI (zero extra Python dependencies) or optional `pytesseract + Pillow`.
+- **Line-Order Verification (`layout.py`):** De-rotates word bounding boxes, attaches tiny punctuation, supports 2-column reading order, and flags borderline words for review.
+- **Configurable Lexicon (`lexicon.json`):** Uses generic glyph-confusion normalization (`rn↔m`, `0↔o`, `1↔i`, `5↔s`, `7↔t`) plus `difflib` matching against an editable lexicon rather than hardcoded demo lists.
+- **Line-by-Line Editor UI:** Inspect numbered lines (`L01`, `L02`…), shift borderline words up/down, and compare verified output against raw OCR lines.
 
-### 3. Practical Inputs, Live Tuning & Exports
-- **Inputs:** Multi-image drag-and-drop (JPG/PNG/WebP), zero-dependency **`.DOCX`** parser (`zipfile` + `xml.etree`), `.TXT`, `.MD`, and MCQ **`.CSV` import**.
-- **Live Controls:** N-gram size (`2–5`), TF-IDF vs Exact weight split slider, High-Risk threshold slider, ignore common words toggle, layout mode (`Auto`, `Single Column`, `2 Columns`, `Raw`), contrast boost, and flag confidence threshold.
-- **Review & Library:** Pairwise heatmap, side-by-side highlighted diff (`Phrases / Shared Words / Clean`), reviewer notes, `Dismiss False Positive / Flag for Review`, **Edit Document Modal**, **Approve All Flags**, search/filter/sort, and SQLite audit log.
-- **Exports:** **CSV** (with notes), **Printable HTML Report**, **JSON**, single-doc **`.TXT`**, and MCQ results CSV.
+### 3. Practical Inputs, Hardening & Exports
+- **Inputs:** Multi-image drag-and-drop, stdlib `.DOCX` parser (`zipfile` + `xml.etree`), `.TXT`, `.MD`, and MCQ `.CSV`.
+- **Security hardening:** 12 MB JSON request body limit (`413`), object-type validation (`400`), `os.path.commonpath` static file protection, `html.escape()` in exported HTML reports, parameterized SQLite queries, security headers (`nosniff`, `DENY`, `no-referrer`), and structured `logging`.
+- **Exports:** CSV (with reviewer notes), printable HTML report, JSON, single-doc `.TXT`, and MCQ results CSV.
 
 ---
 
-## System Architecture
+## Architecture
 
 ```mermaid
 flowchart LR
-    A[Inputs<br/>JPG/PNG · DOCX · TXT · CSV] --> B[shared_ocr v2.0<br/>Deskew + 4-Pass Verifier<br/>Line-by-Line ↑/↓ Editor]
+    A[Inputs<br/>JPG/PNG · DOCX · TXT · CSV] --> B[shared_ocr v2.1<br/>WinRT or Tesseract<br/>Deskew + Line Verifier]
     B --> C[TF-IDF Cosine<br/>Meaning Similarity]
     B --> D[N-Gram Jaccard<br/>Exact Phrase Match]
     B --> E[Wrong-Answer<br/>MCQ Collusion]
@@ -52,22 +60,25 @@ flowchart LR
 
 ## Quick Start
 
+### Option 1: Local Python (Windows / Linux / macOS)
 ```bash
-# 1. Clone the repository
 git clone https://github.com/venkatasaidharahasmummadi/ocr-plagiarism-collusion-detector.git
 cd ocr-plagiarism-collusion-detector
-
-# 2. Run the server (auto-seeds demo SQLite DB & opens browser!)
 python server.py
 ```
+Opens **`http://127.0.0.1:5001`**. On Linux/macOS, install `tesseract-ocr` for offline image OCR.
 
-Open **`http://127.0.0.1:5001`** *(opens automatically on launch)*.
+### Option 2: Docker (Cross-Platform with Tesseract included)
+```bash
+docker build -t plagguard .
+docker run --rm -p 5001:5001 plagguard
+```
 
 ### Run Unit Tests
 ```bash
 python -m unittest discover -s tests -v
 ```
-All **9/9** unit tests pass (`test_plagiarism.py` + `test_layout_verifier.py` covering tilted-page alignment, punctuation attachment, misplaced-word recovery, 2-column order, and newline preservation).
+GitHub Actions runs this suite automatically on Python 3.10–3.13 on every push and pull request.
 
 ---
 
@@ -75,19 +86,25 @@ All **9/9** unit tests pass (`test_plagiarism.py` + `test_layout_verifier.py` co
 
 ```text
 ocr-plagiarism-collusion-detector/
-├── server.py                     # REST API server (port 5001), DOCX XML parser & exports
+├── .github/workflows/tests.yml   # CI matrix (Python 3.10–3.13)
+├── Dockerfile                    # Cross-platform image with tesseract-ocr
+├── server.py                     # Hardened stdlib REST API (port 5001) & DOCX parser
 ├── backend/
 │   ├── comparator.py             # TF-IDF, N-gram Jaccard, sentence diff & MCQ collusion
-│   └── database.py               # SQLite3 CRUD, edit, bulk-approve, decisions & audit log
-├── shared_ocr/                   # Identical reusable OCR v2.0 module from CheckMate
-│   ├── pipeline.py               # OcrPipeline, token flagging & newline-safe builder
+│   └── database.py               # SQLite3 CRUD, bulk-approve, decisions & audit log
+├── shared_ocr/                   # Vendored copy of deskew-ocr-pipeline v2.1
+│   ├── lexicon.json              # Editable OCR reference lexicon
+│   ├── pipeline.py               # WinRT / Tesseract CLI / pytesseract adapters
 │   ├── layout.py                 # Multi-pass deskew & row-order verifier
-│   └── win_ocr.ps1               # Windows Native OCR + bitmap deskew & contrast retry
-├── static/                       # v2.0 Forensic Crimson UI (index.html, styles.css, app.js)
+│   └── win_ocr.ps1               # Windows Native OCR + bitmap deskew
+├── static/                       # Frontend UI (index.html, styles.css, app.js)
 ├── tests/
-│   ├── test_plagiarism.py        # 4 comparison, MCQ & SQLite tests
-│   └── test_layout_verifier.py   # 5 deskew, punctuation, 2-col & newline tests
-└── docs/preview.png              # Dashboard screenshot
+│   ├── test_plagiarism.py        # Similarity, MCQ & SQLite tests
+│   ├── test_layout_verifier.py   # Deskew, punctuation, 2-col & newline tests
+│   └── test_security_and_ocr.py  # Security & cross-platform OCR tests
+├── docs/                         # App screenshots
+├── CHANGELOG.md
+└── LICENSE
 ```
 
 ---
@@ -98,31 +115,25 @@ ocr-plagiarism-collusion-detector/
 |---|---|---|
 | `GET` | `/api/health` | Health check & `shared_ocr` version |
 | `GET` | `/api/state?...` | Full state with live query-param weights & thresholds |
-| `POST` | `/api/ocr/extract` | Gemini AI (optional key) or deskewed Windows Native OCR v2.0 |
+| `POST` | `/api/ocr/extract` | Gemini AI (optional key) or local WinRT/Tesseract OCR |
 | `POST` | `/api/extract/docx` | Zero-dependency `.docx` text & paragraph extraction |
 | `POST / PUT / DELETE` | `/api/documents[/<id>]` | Add, edit, or delete documents in SQLite3 |
-| `POST` | `/api/documents/<id>/tokens/<idx>` | Fix an amber OCR word & recalculate similarity live |
-| `POST` | `/api/documents/<id>/approve-all` | Bulk-approve all pending OCR flags |
-| `POST` | `/api/compare/pair` & `/mcq` | Detailed pair diff or shared wrong-answer MCQ check |
+| `POST` | `/api/documents/<id>/tokens/<idx>` | Fix a flagged OCR word & recalculate similarity |
+| `POST` | `/api/documents/<id>/approve-all` | Bulk-approve pending OCR flags |
+| `POST` | `/api/compare/pair` & `/mcq` | Pair diff or shared wrong-answer MCQ check |
 | `POST` | `/api/decisions` | Save `dismissed` / `flagged` decision & reviewer note |
 | `GET` | `/api/export/csv\|json\|html\|document/<id>` | Download CSV, JSON, HTML report, or clean `.txt` |
 
 ---
 
-## Engineering Highlights
-- **Code Reuse (DRY):** Directly imports CheckMate's `shared_ocr/` package (`from shared_ocr import OcrPipeline`) so improvements benefit both projects with zero duplication.
-- **Zero-Dependency Security:** Parameterized SQLite queries prevent SQL injection, and HTML exports escape user content via `html.escape()` to prevent XSS.
-- **Local-First Privacy:** Runs 100% locally on `127.0.0.1` unless a teacher explicitly enters an optional Gemini API key.
-
-## Limitations & Roadmap
+## Limitations & Trade-Offs
 - Compares within the uploaded class library (no live web crawling).
-- Pairwise comparison is `O(N²)`; future scaling would add **MinHash + LSH** candidate indexing.
-- Planned: native PDF-to-image rendering, cross-language similarity, and AST-based source-code plagiarism checks.
-
----
+- Pairwise comparison is `O(N²)`; scaling to thousands of submissions would use **MinHash + LSH** candidate blocking.
+- Designed for local/single-reviewer use; cloud multi-tenant deployments should add auth and PostgreSQL.
+- `shared_ocr/` is vendored here so cloning works zero-setup; the standalone installable upstream package lives in **`deskew-ocr-pipeline`**.
 
 ## Companion Project
-Built to pair with **[CheckMate (`ai-exam-evaluator-checkmate`)](https://github.com/venkatasaidharahasmummadi/ai-exam-evaluator-checkmate)**, sharing the exact same `shared_ocr/` v2.0 package.
+- **[CheckMate (`ai-exam-evaluator-checkmate`)](https://github.com/venkatasaidharahasmummadi/ai-exam-evaluator-checkmate)** — Exam answer evaluator using the same `shared_ocr` v2.1 engine.
 
 ## Author
 **Mummadi Venkata Sai Dharahas** · MIT License
