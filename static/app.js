@@ -797,6 +797,11 @@
       STATE = await api('/api/state' + optsQueryString());
       renderAll();
       updateTextStats();
+      const wantTab = new URLSearchParams(window.location.search).get('tab');
+      if (wantTab) {
+        const btn = document.querySelector(`[data-tab="${wantTab}"]`);
+        if (btn) btn.click();
+      }
     } catch {
       document.getElementById('apiPill').textContent = '● API Offline';
       toast('Start with: python server.py', 'warn');
